@@ -1,0 +1,759 @@
+# pashto-keybord
+pashto keybord best keybord
+
+name: Build Pashto Keyboard APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate Android Project
+        run: |
+          mkdir -p app/src/main/java/com/pashto/keyboard app/src/main/res/xml
+
+          cat << 'EOF' > settings.gradle.kts
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "PashtoKeyboard"
+          include(":app")
+          EOF
+
+          cat << 'EOF' > build.gradle.kts
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          EOF
+
+          cat << 'EOF' > gradle.properties
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=false
+          EOF
+
+          cat << 'EOF' > app/build.gradle.kts
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+          android {
+              namespace = "com.pashto.keyboard"
+              compileSdk = 34
+              defaultConfig {
+                  applicationId = "com.pashto.keyboard"
+                  minSdk = 21
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+              buildTypes {
+                  release {
+                      isMinifyEnabled = false
+                  }
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:allowBackup="true"
+                  android:label="پښتو کیبورډ"
+                  android:supportsRtl="true">
+                  <activity
+                      android:name=".SetupActivity"
+                      android:exported="true"
+                      android:theme="@android:style/Theme.DeviceDefault.DayNight">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <service
+                      android:name=".PashtoImeService"
+                      android:label="پښتو کیبورډ"
+                      android:permission="android.permission.BIND_INPUT_METHOD"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.view.InputMethod" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.view.im"
+                          android:resource="@xml/method" />
+                  </service>
+              </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/xml/method.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <input-method xmlns:android="http://schemas.android.com/apk/res/android">
+              <subtype
+                  android:label="پښتو"
+                  android:imeSubtypeLocale="ps_AF"
+                  android:imeSubtypeMode="keyboard" />
+          </input-method>
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/pashto/keyboard/SetupActivity.kt
+          package com.pashto.keyboard
+
+          import android.app.Activity
+          import android.content.Context
+          import android.content.Intent
+          import android.graphics.Color
+          import android.graphics.drawable.GradientDrawable
+          import android.os.Bundle
+          import android.provider.Settings
+          import android.view.Gravity
+          import android.view.inputmethod.InputMethodManager
+          import android.widget.Button
+          import android.widget.EditText
+          import android.widget.LinearLayout
+          import android.widget.ScrollView
+          import android.widget.TextView
+
+          class SetupActivity : Activity() {
+              private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+
+                  val scroll = ScrollView(this).apply {
+                      setBackgroundColor(Color.parseColor("#F6F7F9"))
+                  }
+                  val root = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(dp(20), dp(28), dp(20), dp(28))
+                      layoutDirection = LinearLayout.LAYOUT_DIRECTION_RTL
+                  }
+
+                  val title = TextView(this).apply {
+                      text = "پښتو کیبورډ"
+                      textSize = 24f
+                      setTextColor(Color.parseColor("#0F172A"))
+                      gravity = Gravity.START
+                  }
+                  val subtitle = TextView(this).apply {
+                      text = "لاندې دوه تڼۍ کیکاږئ تر څو کیبورډ په واټساپ او ټولو ایپونو کې فعال شي:"
+                      textSize = 15f
+                      setTextColor(Color.parseColor("#475569"))
+                      setPadding(0, dp(8), 0, dp(20))
+                  }
+
+                  fun makeBtn(label: String, bgHex: String, textHex: String, onClick: () -> Unit): Button {
+                      return Button(this).apply {
+                          text = label
+                          textSize = 16f
+                          isAllCaps = false
+                          setTextColor(Color.parseColor(textHex))
+                          background = GradientDrawable().apply {
+                              setColor(Color.parseColor(bgHex))
+                              cornerRadius = dp(12).toFloat()
+                          }
+                          setPadding(dp(16), dp(14), dp(16), dp(14))
+                          setOnClickListener { onClick() }
+                      }
+                  }
+
+                  val btnEnable = makeBtn("۱. کیبورډ فعالول (Settings)", "#0F766E", "#FFFFFF") {
+                      startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                  }
+                  val spacer1 = TextView(this).apply { height = dp(12) }
+                  val btnChoose = makeBtn("۲. پښتو کیبورډ ټاکل (Select)", "#E2E8F0", "#0F172A") {
+                      val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                      imm.showInputMethodPicker()
+                  }
+
+                  val testLabel = TextView(this).apply {
+                      text = "دلته کیبورډ وازمایئ:"
+                      textSize = 14f
+                      setTextColor(Color.parseColor("#475569"))
+                      setPadding(0, dp(24), 0, dp(8))
+                  }
+                  val testInput = EditText(this).apply {
+                      hint = "دلته کلیک وکړئ او پښتو ولیکئ..."
+                      textSize = 17f
+                      minLines = 4
+                      gravity = Gravity.TOP or Gravity.START
+                      setTextColor(Color.parseColor("#0F172A"))
+                      setHintTextColor(Color.parseColor("#94A3B8"))
+                      background = GradientDrawable().apply {
+                          setColor(Color.WHITE)
+                          cornerRadius = dp(12).toFloat()
+                          setStroke(dp(1), Color.parseColor("#CBD5E1"))
+                      }
+                      setPadding(dp(14), dp(14), dp(14), dp(14))
+                  }
+
+                  root.addView(title)
+                  root.addView(subtitle)
+                  root.addView(btnEnable)
+                  root.addView(spacer1)
+                  root.addView(btnChoose)
+                  root.addView(testLabel)
+                  root.addView(testInput)
+                  scroll.addView(root)
+                  setContentView(scroll)
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/pashto/keyboard/PashtoImeService.kt
+          package com.pashto.keyboard
+
+          import android.content.res.Configuration
+          import android.graphics.Color
+          import android.graphics.drawable.ColorDrawable
+          import android.graphics.drawable.GradientDrawable
+          import android.inputmethodservice.InputMethodService
+          import android.os.Handler
+          import android.os.Looper
+          import android.text.TextUtils
+          import android.view.Gravity
+          import android.view.KeyEvent
+          import android.view.MotionEvent
+          import android.view.View
+          import android.view.ViewGroup
+          import android.view.inputmethod.EditorInfo
+          import android.widget.FrameLayout
+          import android.widget.HorizontalScrollView
+          import android.widget.LinearLayout
+          import android.widget.PopupWindow
+          import android.widget.ScrollView
+          import android.widget.TextView
+
+          class PashtoImeService : InputMethodService() {
+
+              data class KeyDef(val main: String, val sup: String? = null, val variants: List<String> = emptyList())
+
+              private val row1 = listOf(
+                  KeyDef("ض"), KeyDef("ص"), KeyDef("ث"), KeyDef("ق"),
+                  KeyDef("ف"), KeyDef("غ"), KeyDef("ع"),
+                  KeyDef("ه", "ة", listOf("ة", "ۀ", "ھ")),
+                  KeyDef("خ", "ځ", listOf("ځ")),
+                  KeyDef("ح", "څ", listOf("څ")),
+                  KeyDef("ج"), KeyDef("چ")
+              )
+
+              private val row2 = listOf(
+                  KeyDef("ش", "ښ", listOf("ښ")),
+                  KeyDef("س"),
+                  KeyDef("ی", "ئ", listOf("ئ", "ې", "ۍ", "ي", "ى")),
+                  KeyDef("ب", "پ", listOf("پ")),
+                  KeyDef("ل"),
+                  KeyDef("ا", "آ", listOf("آ", "أ", "إ", "ٱ", "ء")),
+                  KeyDef("ت", "ټ", listOf("ټ")),
+                  KeyDef("ن", "ڼ", listOf("ڼ")),
+                  KeyDef("م"),
+                  KeyDef("ک", "ك", listOf("ك")),
+                  KeyDef("ګ", "گ", listOf("گ"))
+              )
+
+              private val row3 = listOf(
+                  KeyDef("ظ"), KeyDef("ط"),
+                  KeyDef("ز", "ژ", listOf("ژ")),
+                  KeyDef("ر", variants = listOf("ړ")),
+                  KeyDef("ذ"),
+                  KeyDef("د", "ډ", listOf("ډ")),
+                  KeyDef("ړ"),
+                  KeyDef("و", variants = listOf("ؤ", "ۆ")),
+                  KeyDef("ږ")
+              )
+
+              private val symRow1 = listOf("۱","۲","۳","۴","۵","۶","۷","۸","۹","۰").map { KeyDef(it) }
+              private val symRow2 = listOf("ې","ۍ","ۀ","أ","إ","ؤ","ء","«","»","؛").map { KeyDef(it) }
+              private val symRow3 = listOf("َ","ُ","ِ","ّ","ْ","ٰ","!","؟","ـ").map { KeyDef(it) }
+
+              private val enRow1 = listOf("q","w","e","r","t","y","u","i","o","p").map { KeyDef(it, it.uppercase()) }
+              private val enRow2 = listOf("a","s","d","f","g","h","j","k","l").map { KeyDef(it, it.uppercase()) }
+              private val enRow3 = listOf("z","x","c","v","b","n","m").map { KeyDef(it, it.uppercase()) }
+
+              private val quickVowels = listOf("ې", "ۍ", "ۀ", "أ", "ؤ", "ء", "«", "»", "؟")
+
+              private val kalimatList = listOf(
+                  "《 بِسْمِ اللَّـهِ الرَّحْمَـٰنِ الرَّحِيمِ 》",
+                  "اَلسَلامُ عَلَيْكُم وَرَحْمَةُ اَللهِ وَبَرَكاتُهُ",
+                  "وَعَلَيْكُم السَّلَام وَرَحْمَةُ اَللهِ وَبَرَكاتُهُ",
+                  "═══════════ ♥ೋღღೋ♥ ══════════ ♥ اللَّهُمَّ صَلِّ عَلَى مُحَمَّدٍ وَعَلَى آلِ مُحَمَّدٍ ♥ كَمَا صَلَّیْتَ عَلَى إِبْرَاهِیمَ وَعَلَى آلِ إِبْرَاهِیمَ إِنَّكَ حَمِیدٌ مَجِیدٌ ♥ اللَّهُمَّ بَارِكْ عَلَى مُحَمَّدٍ وَعَلَى آلِ مُحَمَّدٍ ♥ كَمَا بَارَكْتَ عَلَى إِبْرَاهِیمَ وَعَلَى آلِ إِبْرَاهِیمَ إِنَّكَ حَمِیدٌ مَجِیدٌ  ═══════════ ♥ೋღღೋ♥ ══════════",
+                  "سبحان الله",
+                  "الحَمْدُ ِلله",
+                  "الله أكبر",
+                  "إن شاء الله",
+                  "أَسْتَغْفِرُ اللّٰه",
+                  "ماشاءالله",
+                  "جزاك اللهُ",
+                  "مُحَمَّد",
+                  "ﷻ",
+                  "ﷺ",
+                  "ؓ"
+              )
+
+              private var mode = "pashto" // pashto, symbols, english
+              private var shift = 0 // 0=off, 1=once, 2=locked
+              private var showKalimat = false
+              private lateinit var rootContainer: FrameLayout
+              private val handler = Handler(Looper.getMainLooper())
+              private var activePopup: PopupWindow? = null
+
+              private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+              private fun isDark(): Boolean {
+                  return (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+              }
+
+              override fun onEvaluateFullscreenMode(): Boolean = false
+
+              override fun onCreateInputView(): View {
+                  rootContainer = FrameLayout(this).apply {
+                      layoutDirection = View.LAYOUT_DIRECTION_LTR
+                  }
+                  renderKeyboard()
+                  return rootContainer
+              }
+
+              override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+                  super.onStartInputView(info, restarting)
+                  renderKeyboard()
+              }
+
+              private fun commit(text: String) {
+                  currentInputConnection?.commitText(text, 1)
+                  if (shift == 1) {
+                      shift = 0
+                      renderKeyboard()
+                  }
+              }
+
+              private fun handleBackspace() {
+                  val ic = currentInputConnection ?: return
+                  val selected = ic.getSelectedText(0)
+                  if (!TextUtils.isEmpty(selected)) {
+                      ic.commitText("", 1)
+                  } else {
+                      sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+                  }
+              }
+
+              private fun handleEnter() {
+                  val ic = currentInputConnection ?: return
+                  val info = currentInputEditorInfo
+                  if (info != null && (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0) {
+                      val action = info.imeOptions and EditorInfo.IME_MASK_ACTION
+                      if (action == EditorInfo.IME_ACTION_SEND ||
+                          action == EditorInfo.IME_ACTION_SEARCH ||
+                          action == EditorInfo.IME_ACTION_GO ||
+                          action == EditorInfo.IME_ACTION_DONE) {
+                          ic.performEditorAction(action)
+                          return
+                      }
+                  }
+                  sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+              }
+
+              private fun makeBg(color: Int, radiusDp: Int = 8, strokeColor: Int? = null): GradientDrawable {
+                  return GradientDrawable().apply {
+                      setColor(color)
+                      cornerRadius = dp(radiusDp).toFloat()
+                      if (strokeColor != null) setStroke(dp(1), strokeColor)
+                  }
+              }
+
+              private fun renderKeyboard() {
+                  if (!::rootContainer.isInitialized) return
+                  activePopup?.dismiss()
+                  rootContainer.removeAllViews()
+
+                  val dark = isDark()
+                  val bgRoot = Color.parseColor(if (dark) "#12161C" else "#ECEFF4")
+                  val bgKey = Color.parseColor(if (dark) "#222832" else "#FFFFFF")
+                  val bgFunc = Color.parseColor(if (dark) "#1B2028" else "#DCE1E9")
+                  val bgAccent = Color.parseColor(if (dark) "#059669" else "#0F766E")
+                  val bgKalimat = Color.parseColor(if (dark) "#064E3B" else "#ECFDF5")
+                  val fgText = Color.parseColor(if (dark) "#F1F5F9" else "#0F172A")
+                  val fgSub = Color.parseColor(if (dark) "#94A3B8" else "#64748B")
+                  val fgKalimat = Color.parseColor(if (dark) "#A7F3D0" else "#065F46")
+                  val strokeKey = Color.parseColor(if (dark) "#334155" else "#D5DCE6")
+
+                  rootContainer.setBackgroundColor(bgRoot)
+
+                  if (showKalimat) {
+                      renderKalimatPanel(bgRoot, bgKey, bgAccent, fgText, fgSub, strokeKey)
+                      return
+                  }
+
+                  val col = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      layoutDirection = View.LAYOUT_DIRECTION_LTR
+                      setPadding(dp(4), dp(4), dp(4), dp(8))
+                  }
+
+                  // Top Quick Vowels & Kalimat Strip
+                  val topBar = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      setPadding(dp(2), dp(2), dp(2), dp(6))
+                  }
+                  val hScroll = HorizontalScrollView(this).apply {
+                      isHorizontalScrollBarEnabled = false
+                      layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                  }
+                  val vowelRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  for (v in quickVowels) {
+                      val chip = TextView(this).apply {
+                          text = v
+                          textSize = 17f
+                          setTextColor(fgText)
+                          gravity = Gravity.CENTER
+                          background = makeBg(bgKey, 6, strokeKey)
+                          setPadding(dp(10), dp(4), dp(10), dp(4))
+                          layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)).apply {
+                              setMargins(dp(2), 0, dp(2), 0)
+                          }
+                          setOnClickListener { commit(v) }
+                      }
+                      vowelRow.addView(chip)
+                  }
+                  hScroll.addView(vowelRow)
+
+                  val topKalimatBtn = TextView(this).apply {
+                      text = "کلمات"
+                      textSize = 13f
+                      setTextColor(Color.WHITE)
+                      gravity = Gravity.CENTER
+                      background = makeBg(bgAccent, 6)
+                      setPadding(dp(12), dp(4), dp(12), dp(4))
+                      layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)).apply {
+                          setMargins(dp(6), 0, dp(2), 0)
+                      }
+                      setOnClickListener {
+                          showKalimat = true
+                          renderKeyboard()
+                      }
+                  }
+                  topBar.addView(hScroll)
+                  topBar.addView(topKalimatBtn)
+                  col.addView(topBar)
+
+                  fun buildKeyView(def: KeyDef, weight: Float = 1f): View {
+                      val shifted = shift > 0
+                      val primary = if (shifted && def.sup != null) def.sup else def.main
+                      val secondary = if (shifted && def.sup != null) def.main else def.sup
+
+                      val box = FrameLayout(this).apply {
+                          background = makeBg(bgKey, 7, strokeKey)
+                          layoutParams = LinearLayout.LayoutParams(0, dp(48), weight).apply {
+                              setMargins(dp(2), dp(3), dp(2), dp(3))
+                          }
+                      }
+                      if (secondary != null) {
+                          val supTv = TextView(this).apply {
+                              text = secondary
+                              textSize = 10f
+                              setTextColor(fgSub)
+                              gravity = Gravity.TOP or Gravity.END
+                              setPadding(0, dp(2), dp(4), 0)
+                          }
+                          box.addView(supTv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                      }
+                      val mainTv = TextView(this).apply {
+                          text = primary
+                          textSize = 20f
+                          setTextColor(fgText)
+                          gravity = Gravity.CENTER
+                      }
+                      box.addView(mainTv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+                      val options = if (def.variants.isNotEmpty()) {
+                          listOf(def.main) + def.variants.filter { it != def.main }
+                      } else if (def.sup != null) {
+                          listOf(def.main, def.sup)
+                      } else emptyList()
+
+                      var longPressed = false
+                      val lpRunnable = Runnable {
+                          if (options.size > 1) {
+                              longPressed = true
+                              showVariantsPopup(box, options, bgKey, bgAccent, fgText, strokeKey)
+                          }
+                      }
+
+                      box.setOnTouchListener { v, ev ->
+                          when (ev.action) {
+                              MotionEvent.ACTION_DOWN -> {
+                                  longPressed = false
+                                  v.alpha = 0.7f
+                                  if (options.size > 1) handler.postDelayed(lpRunnable, 340)
+                                  true
+                              }
+                              MotionEvent.ACTION_UP -> {
+                                  v.alpha = 1f
+                                  handler.removeCallbacks(lpRunnable)
+                                  if (!longPressed) commit(primary)
+                                  true
+                              }
+                              MotionEvent.ACTION_CANCEL -> {
+                                  v.alpha = 1f
+                                  handler.removeCallbacks(lpRunnable)
+                                  true
+                              }
+                              else -> false
+                          }
+                      }
+                      return box
+                  }
+
+                  val r1 = when (mode) { "symbols" -> symRow1; "english" -> enRow1; else -> row1 }
+                  val r2 = when (mode) { "symbols" -> symRow2; "english" -> enRow2; else -> row2 }
+                  val r3 = when (mode) { "symbols" -> symRow3; "english" -> enRow3; else -> row3 }
+
+                  // Row 1
+                  val row1View = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  r1.forEach { row1View.addView(buildKeyView(it)) }
+                  col.addView(row1View)
+
+                  // Row 2
+                  val row2View = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      setPadding(dp(10), 0, dp(10), 0)
+                  }
+                  r2.forEach { row2View.addView(buildKeyView(it)) }
+                  col.addView(row2View)
+
+                  // Row 3 (Shift + Letters + Backspace)
+                  val row3View = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  val shiftBtn = TextView(this).apply {
+                      text = "⇧"
+                      textSize = 20f
+                      gravity = Gravity.CENTER
+                      setTextColor(if (shift > 0) Color.WHITE else fgText)
+                      background = makeBg(if (shift > 0) bgAccent else bgFunc, 7, strokeKey)
+                      layoutParams = LinearLayout.LayoutParams(0, dp(48), 1.4f).apply {
+                          setMargins(dp(2), dp(3), dp(2), dp(3))
+                      }
+                      setOnClickListener {
+                          shift = when (shift) { 0 -> 1; 1 -> 2; else -> 0 }
+                          renderKeyboard()
+                      }
+                  }
+                  row3View.addView(shiftBtn)
+                  r3.forEach { row3View.addView(buildKeyView(it)) }
+
+                  val delBtn = TextView(this).apply {
+                      text = "⌫"
+                      textSize = 18f
+                      gravity = Gravity.CENTER
+                      setTextColor(fgText)
+                      background = makeBg(bgFunc, 7, strokeKey)
+                      layoutParams = LinearLayout.LayoutParams(0, dp(48), 1.4f).apply {
+                          setMargins(dp(2), dp(3), dp(2), dp(3))
+                      }
+                  }
+                  val repeatDel = object : Runnable {
+                      override fun run() {
+                          handleBackspace()
+                          handler.postDelayed(this, 65)
+                      }
+                  }
+                  delBtn.setOnTouchListener { v, ev ->
+                      when (ev.action) {
+                          MotionEvent.ACTION_DOWN -> {
+                              v.alpha = 0.7f
+                              handleBackspace()
+                              handler.postDelayed(repeatDel, 400)
+                              true
+                          }
+                          MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                              v.alpha = 1f
+                              handler.removeCallbacks(repeatDel)
+                              true
+                          }
+                          else -> false
+                      }
+                  }
+                  row3View.addView(delBtn)
+                  col.addView(row3View)
+
+                  // Row 4 (123@, Globe, Comma, Space, Dot/Question, کلمات, Enter)
+                  val row4View = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  fun makeBottomBtn(label: String, weight: Float, bg: Int, fg: Int, textSizeSp: Float = 15f, onClick: () -> Unit): TextView {
+                      return TextView(this).apply {
+                          text = label
+                          textSize = textSizeSp
+                          setTextColor(fg)
+                          gravity = Gravity.CENTER
+                          background = makeBg(bg, 7, strokeKey)
+                          layoutParams = LinearLayout.LayoutParams(0, dp(48), weight).apply {
+                              setMargins(dp(2), dp(3), dp(2), dp(3))
+                          }
+                          setOnClickListener { onClick() }
+                      }
+                  }
+
+                  row4View.addView(makeBottomBtn(if (mode == "symbols") "پښتو" else "123@", 1.3f, bgFunc, fgText, 13f) {
+                      shift = 0
+                      mode = if (mode == "symbols") "pashto" else "symbols"
+                      renderKeyboard()
+                  })
+                  row4View.addView(makeBottomBtn("🌐", 1.0f, bgFunc, fgText, 16f) {
+                      shift = 0
+                      mode = if (mode == "english") "pashto" else "english"
+                      renderKeyboard()
+                  })
+                  row4View.addView(makeBottomBtn(if (mode == "english") "," else "،", 0.9f, bgKey, fgText, 19f) {
+                      commit(if (mode == "english") "," else "،")
+                  })
+                  row4View.addView(makeBottomBtn(if (mode == "english") "English" else "پښتو", 3.4f, bgKey, fgSub, 13f) {
+                      commit(" ")
+                  })
+                  row4View.addView(buildKeyView(KeyDef(".", if (mode == "english") "?" else "؟", if (mode == "english") listOf("?", "!", ":") else listOf("؟", "!", "؛", ":")), 0.95f))
+                  row4View.addView(makeBottomBtn("کلمات", 1.55f, bgKalimat, fgKalimat, 13f) {
+                      showKalimat = true
+                      renderKeyboard()
+                  })
+                  row4View.addView(makeBottomBtn("↵", 1.25f, bgAccent, Color.WHITE, 19f) {
+                      handleEnter()
+                  })
+
+                  col.addView(row4View)
+                  rootContainer.addView(col)
+              }
+
+              private fun showVariantsPopup(anchor: View, options: List<String>, bgKey: Int, bgAccent: Int, fgText: Int, strokeKey: Int) {
+                  activePopup?.dismiss()
+                  val box = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      background = makeBg(bgKey, 10, strokeKey)
+                      setPadding(dp(4), dp(4), dp(4), dp(4))
+                      elevation = dp(8).toFloat()
+                  }
+                  for (opt in options) {
+                      val btn = TextView(this).apply {
+                          text = opt
+                          textSize = 20f
+                          setTextColor(fgText)
+                          gravity = Gravity.CENTER
+                          setPadding(dp(12), dp(8), dp(12), dp(8))
+                          setOnClickListener {
+                              commit(opt)
+                              activePopup?.dismiss()
+                          }
+                      }
+                      box.addView(btn)
+                  }
+                  val popup = PopupWindow(box, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, false).apply {
+                      setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                      isOutsideTouchable = true
+                  }
+                  activePopup = popup
+                  popup.showAsDropDown(anchor, 0, -(anchor.height + dp(56)))
+              }
+
+              private fun renderKalimatPanel(bgRoot: Int, bgKey: Int, bgAccent: Int, fgText: Int, fgSub: Int, strokeKey: Int) {
+                  val wrapper = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      layoutDirection = View.LAYOUT_DIRECTION_RTL
+                      setBackgroundColor(bgRoot)
+                      setPadding(dp(8), dp(6), dp(8), dp(10))
+                  }
+
+                  val header = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      setPadding(dp(2), dp(2), dp(2), dp(8))
+                  }
+                  val title = TextView(this).apply {
+                      text = "کلمات او دعاګانې (په کلیک سره لیکل کېږي)"
+                      textSize = 13f
+                      setTextColor(fgSub)
+                      layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                  }
+                  val backBtn = TextView(this).apply {
+                      text = "کیبورډ ✕"
+                      textSize = 13f
+                      setTextColor(Color.WHITE)
+                      background = makeBg(bgAccent, 8)
+                      setPadding(dp(12), dp(6), dp(12), dp(6))
+                      setOnClickListener {
+                          showKalimat = false
+                          renderKeyboard()
+                      }
+                  }
+                  header.addView(title)
+                  header.addView(backBtn)
+                  wrapper.addView(header)
+
+                  val scroll = ScrollView(this).apply {
+                      layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(235))
+                  }
+                  val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+                  for (phrase in kalimatList) {
+                      val item = TextView(this).apply {
+                          text = phrase
+                          textSize = if (phrase.length <= 4) 22f else 15f
+                          maxLines = 3
+                          ellipsize = TextUtils.TruncateAt.END
+                          setTextColor(fgText)
+                          gravity = if (phrase.length <= 4) Gravity.CENTER else Gravity.START or Gravity.CENTER_VERTICAL
+                          background = makeBg(bgKey, 10, strokeKey)
+                          setPadding(dp(14), dp(10), dp(14), dp(10))
+                          layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                              setMargins(0, 0, 0, dp(6))
+                          }
+                          setOnClickListener {
+                              commit(phrase)
+                          }
+                      }
+                      listCol.addView(item)
+                  }
+
+                  scroll.addView(listCol)
+                  wrapper.addView(scroll)
+                  rootContainer.addView(wrapper)
+              }
+          }
+          EOF
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Debug APK
+        run: gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pashto-keyboard-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
